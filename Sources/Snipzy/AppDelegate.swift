@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         present(id) {
             let controller = EditorWindowController(image: state.image, annotations: state.annotations, pasteboard: pasteboard, session: session)
             controller.historyID = id
+            controller.historyRevision = state.revision
             return controller
         }
     }
@@ -158,12 +159,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             let overlay = EditorWindowController(image: snapshot.image, pasteboard: pasteboard, drawOn: snapshot.frame)
-            overlay.onOpenInEditor = { [weak self] image, annotations, historyID in
+            overlay.onOpenInEditor = { [weak self, weak overlay] image, annotations, historyID in
                 guard let self else { return }
-                if let historyID { session.store(historyID, image: image, annotations: annotations) }
+                let revision = overlay?.historyRevision
+                if let historyID { session.store(historyID, image: image, annotations: annotations, revision: revision) }
                 present(historyID) {
                     let editor = EditorWindowController(image: image, annotations: annotations, pasteboard: pasteboard, session: session)
                     editor.historyID = historyID
+                    editor.historyRevision = revision
                     return editor
                 }
             }
@@ -183,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             present(id) {
                 let editor = EditorWindowController(image: captured.image, pasteboard: pasteboard, session: session)
                 editor.historyID = id
+                editor.historyRevision = captured.pngData
                 return editor
             }
         case let .failure(error):
@@ -221,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 controller.historyRevision = png
             } else {
                 controller.historyID = history.add(png)
+                controller.historyRevision = png
             }
         }
     }

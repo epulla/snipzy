@@ -240,6 +240,7 @@ struct EditorTests {
         let original = try #require(EditorCanvas(image: testImage()).renderedPNGData())
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard())
         controller.historyID = history.add(original)
+        controller.historyRevision = original
         AppDelegate.trackHistory(controller, in: history)
         let canvas = try canvas(of: controller)
         canvas.addText("note", at: CGPoint(x: 0.5, y: 0.5))
@@ -1001,6 +1002,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session)
         controller.historyID = ids[0]
+        controller.historyRevision = session.history.contents(of: ids[0])
         AppDelegate.trackHistory(controller, in: session.history)
         let canvas = try canvas(of: controller)
         let url = try #require(session.history.entries().first { $0.id == ids[0] }).url
@@ -1023,6 +1025,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session)
         controller.historyID = ids[0]
+        controller.historyRevision = session.history.contents(of: ids[0])
 
         try press(keyCode: 125, characters: "\u{F701}", in: controller)
         try press(keyCode: 125, characters: "\u{F701}", in: controller)
@@ -1045,6 +1048,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session)
         controller.historyID = ids[0]
+        controller.historyRevision = session.history.contents(of: ids[0])
         controller.window?.setContentSize(NSSize(width: 900, height: 650))
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let canvas = try canvas(of: controller)
@@ -1069,6 +1073,7 @@ struct EditorTests {
         }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session, defaults: defaults)
         controller.historyID = ids[1]
+        controller.historyRevision = session.history.contents(of: ids[1])
         let panel = try #require(controller.historyPanel)
         #expect(panel.isHidden)
         controller.toggleHistoryPanel()
@@ -1104,6 +1109,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session)
         controller.historyID = ids[1]
+        controller.historyRevision = session.history.contents(of: ids[1])
         controller.window?.setContentSize(NSSize(width: 900, height: 650))
         let contentView = try #require(controller.window?.contentView)
         contentView.layoutSubtreeIfNeeded()
@@ -1133,6 +1139,7 @@ struct EditorTests {
         }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session, defaults: defaults)
         controller.historyID = ids[1]
+        controller.historyRevision = session.history.contents(of: ids[1])
         AppDelegate.trackHistory(controller, in: session.history)
         controller.toggleHistoryPanel()
         let panel = try #require(controller.historyPanel)
@@ -1193,6 +1200,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session)
         controller.historyID = ids[0]
+        controller.historyRevision = session.history.contents(of: ids[0])
         AppDelegate.trackHistory(controller, in: session.history)
         try canvas(of: controller).addText("note", at: CGPoint(x: 0.5, y: 0.5))
 
@@ -1207,6 +1215,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session)
         controller.historyID = ids[0]
+        controller.historyRevision = session.history.contents(of: ids[0])
         AppDelegate.trackHistory(controller, in: session.history)
         let canvas = try canvas(of: controller)
         canvas.addText("note", at: CGPoint(x: 0.5, y: 0.5))
@@ -1224,6 +1233,7 @@ struct EditorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let controller = EditorWindowController(image: testImage(), pasteboard: RecordingPasteboard(), session: session, autoCopy: { false })
         controller.historyID = ids[0]
+        controller.historyRevision = session.history.contents(of: ids[0])
         AppDelegate.trackHistory(controller, in: session.history)
         try canvas(of: controller).addText("draft", at: CGPoint(x: 0.5, y: 0.5))
 

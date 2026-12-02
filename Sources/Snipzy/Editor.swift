@@ -727,13 +727,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
     var onOpenInEditor: ((NSImage, [Annotation], String?) -> Void)?
     /// Called with the rendered PNG on copy, save and auto-copy so history keeps the annotated version.
     var onRendered: ((Data) -> Void)?
-    var historyID: String? {
-        didSet {
-            historyRevision = historyID.flatMap { session?.history.contents(of: $0) }
-            refreshHistory()
-        }
-    }
-    /// Entry bytes this editor last loaded or saved; History keeps both versions if the file changed since (e.g. the CLI).
+    var historyID: String? { didSet { refreshHistory() } }
+    /// Entry PNG this editor last loaded or saved; set with `historyID`. History keeps both versions if the file changed since (e.g. the CLI).
     var historyRevision: Data?
     var hasAnnotations: Bool { !canvas.annotations.isEmpty || pendingText?.field.stringValue.isEmpty == false }
 
@@ -1217,6 +1212,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
         popover?.close()
         canvas.load(image: state.image, annotations: state.annotations)
         historyID = id
+        historyRevision = state.revision
     }
 
     /// Hidden mini keycap on the button's bottom-trailing corner; outside the stack's arranged views so layout never shifts.
@@ -1361,7 +1357,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
     /// History gets the flattened PNG; the session keeps the same state editable, so reopening matches what was rendered.
     private func publish(_ png: Data) {
         onRendered?(png)
-        if let session, let historyID { session.store(historyID, image: canvas.image, annotations: canvas.annotations) }
+        if let session, let historyID { session.store(historyID, image: canvas.image, annotations: canvas.annotations, revision: historyRevision) }
     }
 
     // Auto-copy is silent, so failures are ignored rather than interrupting editing.

@@ -49,6 +49,7 @@ struct AppDelegateTests {
         AppDelegate.trackHistory(editor, in: history)
         let id = try #require(history.add(Data([1])))
         editor.historyID = id
+        editor.historyRevision = Data([1])
 
         editor.onRendered?(Data([2]))
         #expect(editor.historyID == id)
@@ -59,6 +60,12 @@ struct AppDelegateTests {
         #expect(newID != id)
         #expect(history.contents(of: id) == Data([3]))
         #expect(history.contents(of: newID) == Data([4]))
+
+        editor.historyID = id
+        editor.historyRevision = nil
+        editor.onRendered?(Data([5]))
+        #expect(history.contents(of: id) == Data([3]))
+        #expect(editor.historyID != id)
     }
 
     @Test

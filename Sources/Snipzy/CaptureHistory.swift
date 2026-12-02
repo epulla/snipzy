@@ -101,14 +101,14 @@ final class CaptureHistory {
         try? Data(contentsOf: directory.appendingPathComponent("\(id).png"))
     }
 
-    /// Overwrites `id` only while it still holds `expected` (nil skips the check); otherwise keeps both versions by adding `png` as a new entry.
+    /// Overwrites `id` only while it still holds `expected`; otherwise (including unknown `expected`) keeps both versions by adding `png` as a new entry.
     /// Returns the entry `png` belongs to.
     @discardableResult
     func replace(id: String, with png: Data, expecting expected: Data?) -> String? {
         (try? locked {
             let url = directory.appendingPathComponent("\(id).png")
             guard let current = try? Data(contentsOf: url) else { return id }
-            guard expected == nil || current == expected else { return add(png) }
+            guard current == expected else { return add(png) }
             try png.write(to: url, options: .atomic)
             notify(id: id)
             return id
@@ -155,7 +155,7 @@ final class CaptureHistory {
 @MainActor
 final class HistorySession {
     let history: CaptureHistory
-    private var states: [String: (image: NSImage, annotations: [Annotation])] = [:]
+    private var states: [String: (image: NSImage, annotations: [Annotation], revision: Data?)] = [:]
 
     init(history: CaptureHistory) {
         self.history = history
@@ -165,10 +165,11 @@ final class HistorySession {
         states[id] = nil
     }
 
-    func store(_ id: String, image: NSImage, annotations: [Annotation]) {
+    /// `revision` is the entry's PNG as last saved by the editor holding this state.
+    func store(_ id: String, image: NSImage, annotations: [Annotation], revision: Data? = nil) {
         let ids = Set(history.entries().map(\.id))
         states = states.filter { ids.contains($0.key) }
-        states[id] = annotations.isEmpty ? nil : (image, annotations)
+        states[id] = annotations.isEmpty ? nil : (image, annotations, revision)
     }
 
     /// Keeps the editable state if the file could not be deleted.
@@ -178,8 +179,11 @@ final class HistorySession {
     }
 
     /// Session state if the entry was annotated this run, else the history PNG with no annotations.
-    func state(for id: String) -> (image: NSImage, annotations: [Annotation])? {
-        guard let entry = history.entries().first(where: { $0.id == id }) else { return nil }
-        return states[id] ?? NSImage(contentsOf: entry.url).map { ($0, []) }
+    /// The image and `revision` come from one read, so the editor's overwrite check never pairs old content with newer bytes.
+    func state(for id: String) -> (image: NSImage, annotations: [Annotation], revision: Data?)? {
+        guard history.entries().contains(where: { $0.id == id }) else { return nil }
+        if let state = states[id] { return state }
+        guard let data = history.contents(of: id), let image = NSImage(data: data) else { return nil }
+        return (image, [], data)
     }
 }

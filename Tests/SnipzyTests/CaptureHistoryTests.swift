@@ -104,6 +104,24 @@ struct CaptureHistoryTests {
         #expect(session.state(for: id)?.annotations.map(\.text) == ["keep"])
     }
 
+    @Test func sessionStateRevisionMatchesTheBytesItsImageCameFrom() throws {
+        let (history, directory, defaults, suite) = try setup()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let png = try #require(AnnotationRenderer(image: NSImage(size: NSSize(width: 4, height: 4))).pngData([]))
+        let id = try #require(history.add(png))
+        let session = HistorySession(history: history)
+        #expect(session.state(for: id)?.revision == png)
+
+        let canvas = EditorCanvas(image: NSImage(size: NSSize(width: 10, height: 10)))
+        canvas.addText("keep", at: CGPoint(x: 0.5, y: 0.5))
+        session.store(id, image: canvas.image, annotations: canvas.annotations, revision: Data([7]))
+        history.replace(id: id, with: Data([8]), expecting: png)
+        #expect(session.state(for: id)?.revision == Data([7]))
+    }
+
     @Test func clearEmptiesDirectory() throws {
         let (history, directory, defaults, suite) = try setup()
         defer {
