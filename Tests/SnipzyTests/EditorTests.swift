@@ -521,11 +521,14 @@ struct EditorTests {
         controller.handleBadgeEvent(try key(.flagsChanged, []))
         #expect(!controller.badgesVisible)
 
-        controller.handleBadgeEvent(try key(.flagsChanged, [.command, .shift]))
-        controller.handleBadgeEvent(try key(.keyDown, [.command, .shift], "z"))
-        controller.handleBadgeEvent(try key(.flagsChanged, .command))
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(!controller.badgesVisible)
+        for extra: NSEvent.ModifierFlags in [.shift, .function] {
+            controller.handleBadgeEvent(try key(.flagsChanged, []))
+            controller.handleBadgeEvent(try key(.flagsChanged, [.command, extra]))
+            if extra == .shift { controller.handleBadgeEvent(try key(.keyDown, [.command, .shift], "z")) }
+            controller.handleBadgeEvent(try key(.flagsChanged, .command))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(!controller.badgesVisible)
+        }
     }
 
     @Test

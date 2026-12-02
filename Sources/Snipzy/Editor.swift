@@ -795,7 +795,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
     /// Shows shortcut badges once ⌘ alone is held for `badgeDelay`. Any key or other modifier hides them until ⌘ is released, so ⌘ combos never flash.
     func handleBadgeEvent(_ event: NSEvent) {
         hideBadges()
-        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control, .function])
         guard modifiers.contains(.command) else {
             badgesSuppressed = false
             return
