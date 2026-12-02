@@ -45,8 +45,13 @@ struct AnnotationSpec: Decodable {
 
 private extension AnnotationSpec.Item {
     func annotation(pixels: CGSize, scale: CGFloat) throws -> Annotation {
+        let maxStroke = max(pixels.width, pixels.height) / scale
         func point(_ value: [Double]?, _ field: String) throws -> CGPoint {
             guard let value, value.count == 2 else { throw CLIError.usage("\"\(field)\" must be [x, y]") }
+            // Bounds keep JSON from driving unbounded drawing work (e.g. huge pixelate grids).
+            guard (0...pixels.width).contains(value[0]), (0...pixels.height).contains(value[1]) else {
+                throw CLIError.usage("\"\(field)\" must lie within the \(Int(pixels.width))x\(Int(pixels.height)) image")
+            }
             return CGPoint(x: value[0] / pixels.width, y: 1 - value[1] / pixels.height)
         }
         func corners() throws -> (CGPoint, CGPoint) {
@@ -55,7 +60,7 @@ private extension AnnotationSpec.Item {
         }
         func positive(_ value: Double?, _ field: String, default fallback: CGFloat) throws -> CGFloat {
             guard let value else { return fallback }
-            guard value > 0 else { throw CLIError.usage("\"\(field)\" must be > 0") }
+            guard value > 0, value <= maxStroke else { throw CLIError.usage("\"\(field)\" must be > 0 and <= \(Int(maxStroke))") }
             return value
         }
 

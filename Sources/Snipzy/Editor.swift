@@ -444,7 +444,7 @@ final class EditorCanvas: NSView {
     }
 
     func renderedPNGData() -> Data? {
-        renderer.pngData(annotations)
+        renderer.pngData(annotations.enumerated().filter { $0.offset != editingIndex }.map(\.element))
     }
 
     override func draw(_ dirtyRect: NSRect) {

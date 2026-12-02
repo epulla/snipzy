@@ -484,6 +484,23 @@ struct EditorTests {
     }
 
     @Test
+    func renderSkipsTextBeingEdited() throws {
+        let controller = EditorWindowController(image: testImage())
+        let canvas = try canvas(of: controller)
+        controller.window?.setContentSize(NSSize(width: 900, height: 650))
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let baseline = try #require(canvas.renderedPNGData())
+        canvas.addText("edit me", at: CGPoint(x: 0.2, y: 0.2))
+        canvas.setTool(.text)
+        let window = try #require(controller.window)
+        let location = canvas.convert(canvas.viewPoint(for: CGPoint(x: 0.2, y: 0.2)), to: nil).applying(CGAffineTransform(translationX: 4, y: 4))
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1))
+        canvas.mouseDown(with: click)
+
+        #expect(canvas.renderedPNGData() == baseline)
+    }
+
+    @Test
     func ocrDragReportsRegionWithoutAnnotationOrHistory() throws {
         let controller = EditorWindowController(image: testImage())
         let canvas = try canvas(of: controller)

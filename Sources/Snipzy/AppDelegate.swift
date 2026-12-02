@@ -286,9 +286,8 @@ enum AppError: LocalizedError {
 @main
 struct SnipzyApp {
     static func main() {
-        let arguments = Array(CommandLine.arguments.dropFirst())
-        if let command = arguments.first, CLI.commands.contains(command) {
-            Task { exit(await CLI.run(arguments)) }
+        if CLI.isInvocation(CommandLine.arguments) {
+            Task { exit(await CLI.run(Array(CommandLine.arguments.dropFirst()))) }
             dispatchMain()
         }
         let application = NSApplication.shared

@@ -11,6 +11,12 @@ enum CLIError: Error, Equatable {
 enum CLI {
     static let commands: Set<String> = ["capture", "ocr", "annotate", "help", "--help", "-h"]
 
+    /// The cask's `snipzy` symlink is always the CLI; the app binary only when given a known command (e.g. `swift run`).
+    static func isInvocation(_ arguments: [String]) -> Bool {
+        URL(fileURLWithPath: arguments.first ?? "").lastPathComponent == "snipzy"
+            || arguments.dropFirst().first.map(commands.contains) == true
+    }
+
     static let help = """
     Usage: snipzy <command> [options]
 
@@ -60,6 +66,7 @@ enum CLI {
     ]}
 
     Defaults match the editor: color system red, width 3, text size 22. "at" is the text's top-left.
+    Coordinates must lie inside the image; width and size at most the image's longer side.
     --json prints {"path": "<absolute output path>"} instead of the bare path.
     --open also opens the result in the Snipzy editor.
     """
@@ -81,7 +88,7 @@ enum CLI {
         }
     }
 
-    static func execute(_ arguments: [String], stdin: FileHandle) async throws -> String {
+    static func execute(_ arguments: [String], stdin: FileHandle, captureService: CaptureService = CaptureService()) async throws -> String {
         guard let command = arguments.first else { return help }
         let rest = arguments.dropFirst()
         switch command {
@@ -96,7 +103,7 @@ enum CLI {
             }
             let captured: CapturedImage
             do {
-                captured = try CaptureService().capture(arguments: arguments)
+                captured = try captureService.capture(arguments: arguments)
             } catch CaptureError.cancelled {
                 throw CLIError.failure("capture cancelled or produced no image (check Screen Recording permission)")
             }
@@ -156,9 +163,10 @@ enum CLI {
             guard let display = Int(options.values["--display"]!), display >= 1 else { throw CLIError.usage("--display must be a number >= 1") }
             return ["-x", "-D", String(display)]
         case "--rect":
-            let parts = options.values["--rect"]!.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            guard parts.count == 4, parts[2] > 0, parts[3] > 0 else { throw CLIError.usage("--rect must be x,y,w,h with w, h > 0") }
-            return ["-x", "-R", parts.map { String(format: "%g", $0) }.joined(separator: ",")]
+            let parts = options.values["--rect"]!.split(separator: ",", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            let rect = parts.compactMap { $0 }
+            guard parts.count == 4, rect.count == 4, rect.allSatisfy(\.isFinite), rect[2] > 0, rect[3] > 0 else { throw CLIError.usage("--rect must be x,y,w,h with w, h > 0") }
+            return ["-x", "-R", rect.map { String(format: "%g", $0) }.joined(separator: ",")]
         case "--window":
             let name = options.values["--window"]!
             guard let id = windowID(owner: name, in: windows()) else { throw CLIError.failure("no on-screen window for app \"\(name)\"") }
@@ -211,7 +219,8 @@ struct Options {
         var iterator = arguments.makeIterator()
         while let argument = iterator.next() {
             if valued.contains(argument) {
-                guard let value = iterator.next() else { throw CLIError.usage("\(argument) needs a value") }
+                // A known option is never a value, so `--spec --open` is a usage error, while `--rect -100,0,10,10` still works.
+                guard let value = iterator.next(), !valued.contains(value), !allowed.contains(value) else { throw CLIError.usage("\(argument) needs a value") }
                 values[argument] = value
             } else if allowed.contains(argument) {
                 flags.insert(argument)

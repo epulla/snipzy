@@ -85,7 +85,7 @@ struct CaptureServiceTests {
     }
 }
 
-private final class RecordingRunner: ProcessRunning {
+final class RecordingRunner: ProcessRunning {
     var executable = ""
     var arguments: [String] = []
     var outputURL: URL?

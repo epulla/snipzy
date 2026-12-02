@@ -35,6 +35,8 @@ struct CLITests {
         ("{\"annotations\": [{\"tool\": \"text\", \"at\": [1, 2]}, {\"tool\": \"arrow\", \"from\": [1], \"to\": [2, 3]}]}", "annotations[0]: \"text\""),
         ("{\"annotations\": [{\"tool\": \"line\", \"from\": [0, 0], \"to\": [1, 1]}, {\"tool\": \"arrow\", \"from\": [1], \"to\": [2, 3]}]}", "annotations[1]: \"from\""),
         ("{\"annotations\": [{\"tool\": \"pixelate\", \"rect\": [0, 0, 0, 10]}]}", "annotations[0]: \"rect\""),
+        ("{\"annotations\": [{\"tool\": \"pixelate\", \"rect\": [0, 0, 1e300, 10]}]}", "annotations[0]: \"rect\" must lie within the 200x100 image"),
+        ("{\"annotations\": [{\"tool\": \"line\", \"from\": [0, 0], \"to\": [1, 1], \"width\": 1e9}]}", "annotations[0]: \"width\""),
         ("{\"annotations\": [{\"tool\": \"pen\", \"points\": [[1, 1]], \"color\": \"red\"}]}", "annotations[0]: \"color\""),
         ("{\"annotations\": [{\"tool\": \"pen\", \"points\": \"x\"}]}", "spec annotations[0].points"),
         ("not json", "spec is not valid JSON")
@@ -74,6 +76,7 @@ struct CLITests {
         ["annotate", "in.png", "--spec", "s.json"],
         ["annotate", "in.png", "--spec", "s.json", "-o", "o.png", "--bogus"],
         ["annotate", "in.png", "-o"],
+        ["annotate", "in.png", "-o", "o.png", "--spec", "--json"],
         ["bogus"]
     ])
     func badArgumentsThrowUsage(arguments: [String]) async {
@@ -87,7 +90,7 @@ struct CLITests {
 
     @Test(arguments: [
         (["--display", "2"], ["-x", "-D", "2"]),
-        (["--rect", "10,20.5,300,200"], ["-x", "-R", "10,20.5,300,200"]),
+        (["--rect", "-100,20.5,300,200"], ["-x", "-R", "-100,20.5,300,200"]),
         (["--window", "safari"], ["-x", "-l", "42"]),
         (["--interactive"], ["-i", "-s", "-x"])
     ])
@@ -108,6 +111,8 @@ struct CLITests {
         ["--display", "1", "--interactive"],
         ["--display", "0"],
         ["--rect", "1,2,3"],
+        ["--rect", "1,,2,3,4"],
+        ["--rect", "a,1,2,3"],
         ["--rect", "0,0,0,10"]
     ])
     func invalidCaptureModesThrowUsage(mode: [String]) throws {
@@ -118,6 +123,32 @@ struct CLITests {
             guard case CLIError.usage = error else { return false }
             return true
         }
+    }
+
+    @Test(arguments: [
+        (["/opt/homebrew/bin/snipzy"], true),
+        (["/opt/homebrew/bin/snipzy", "bogus"], true),
+        (["/Applications/Snipzy.app/Contents/MacOS/Snipzy", "annotate"], true),
+        (["/Applications/Snipzy.app/Contents/MacOS/Snipzy"], false),
+        (["/Applications/Snipzy.app/Contents/MacOS/Snipzy", "-NSDocumentRevisionsDebugMode", "YES"], false)
+    ])
+    func cliRunsForSnipzySymlinkOrKnownCommand(arguments: [String], expected: Bool) {
+        #expect(CLI.isInvocation(arguments) == expected)
+    }
+
+    @Test
+    func captureRunsScreencaptureWithModeAndWritesOutput() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = directory.appendingPathComponent("shot.png")
+        let runner = RecordingRunner()
+
+        let printed = try await CLI.execute(["capture", "--display", "2", "-o", output.path], stdin: .nullDevice, captureService: CaptureService(runner: runner, temporaryDirectory: directory))
+
+        #expect(runner.arguments.dropLast() == ["-x", "-D", "2"])
+        #expect(printed == output.path)
+        #expect(FileManager.default.fileExists(atPath: output.path))
     }
 
     @Test

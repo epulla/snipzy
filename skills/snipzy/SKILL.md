@@ -54,7 +54,7 @@ Spec:
 ]}
 ```
 
-- `rect` is `[x, y, w, h]`; `at` is the text's top-left.
+- `rect` is `[x, y, w, h]`; `at` is the text's top-left. Every coordinate must lie inside the image.
 - `color` is `#rrggbb` or `#rrggbbaa`; default system red.
 - `width` (default 3) and `size` (default 22) are image points, like the editor: on a Retina screenshot they draw twice as many pixels.
 - `highlighter` draws like the editor's highlighter: translucent and at least 12 points wide.
