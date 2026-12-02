@@ -77,6 +77,7 @@ struct CLITests {
         ["annotate", "in.png", "--spec", "s.json", "-o", "o.png", "--bogus"],
         ["annotate", "in.png", "-o"],
         ["annotate", "in.png", "-o", "o.png", "--spec", "--json"],
+        ["annotate", "in.png", "-o", "o.png", "--spec", "--bogus"],
         ["bogus"]
     ])
     func badArgumentsThrowUsage(arguments: [String]) async {

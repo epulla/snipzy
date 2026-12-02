@@ -219,8 +219,8 @@ struct Options {
         var iterator = arguments.makeIterator()
         while let argument = iterator.next() {
             if valued.contains(argument) {
-                // A known option is never a value, so `--spec --open` is a usage error, while `--rect -100,0,10,10` still works.
-                guard let value = iterator.next(), !valued.contains(value), !allowed.contains(value) else { throw CLIError.usage("\(argument) needs a value") }
+                // Options are never values (`--spec --open`), while `--rect -100,0,10,10` still works.
+                guard let value = iterator.next(), !value.hasPrefix("--"), !valued.contains(value), !allowed.contains(value) else { throw CLIError.usage("\(argument) needs a value") }
                 values[argument] = value
             } else if allowed.contains(argument) {
                 flags.insert(argument)
