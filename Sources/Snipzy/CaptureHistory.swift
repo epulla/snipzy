@@ -84,8 +84,21 @@ final class CaptureHistory {
         } catch { return nil }
     }
 
-    func id(matching png: Data) -> String? {
-        entries().first { (try? Data(contentsOf: $0.url)) == png }?.id
+    /// CLI save: replaces the entry whose PNG equals `source` (capture → annotate stays one entry), else adds one.
+    /// A lock file keeps concurrent CLI runs from both replacing the same old bytes.
+    func save(_ png: Data, replacingEntryMatching source: Data?) throws -> (id: String, replaced: Bool) {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lock = open(directory.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o644)
+        guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        flock(lock, LOCK_EX)
+        defer { flock(lock, LOCK_UN); close(lock) }
+        if let source, let entry = entries().first(where: { (try? Data(contentsOf: $0.url)) == source }) {
+            try png.write(to: entry.url, options: .atomic)
+            notify(id: entry.id)
+            return (entry.id, true)
+        }
+        guard let id = add(png) else { throw CocoaError(.fileWriteUnknown) }
+        return (id, false)
     }
 
     func replace(id: String, with png: Data) {
@@ -129,6 +142,10 @@ final class HistorySession {
 
     init(history: CaptureHistory) {
         self.history = history
+    }
+
+    func forget(_ id: String) {
+        states[id] = nil
     }
 
     func store(_ id: String, image: NSImage, annotations: [Annotation]) {

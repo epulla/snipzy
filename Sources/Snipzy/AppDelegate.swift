@@ -69,7 +69,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The CLI wrote history on disk; Recent rebuilds on open, so only open history panels need telling.
     @objc private func historyChangedExternally(_ notification: Notification) {
-        history.notify(id: notification.userInfo?["id"] as? String)
+        let id = notification.userInfo?["id"] as? String
+        if let id { Self.detach(id, from: editors, session: session) }
+        history.notify(id: id)
+    }
+
+    /// The CLI replaced this entry: drop its cached state and unlink open editors so they never write their older canvas over it.
+    static func detach(_ id: String, from editors: [EditorWindowController], session: HistorySession) {
+        session.forget(id)
+        for editor in editors where editor.historyID == id { editor.historyID = nil }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -111,7 +111,7 @@ enum CLI {
                 throw CLIError.failure("capture cancelled or produced no image (check Screen Recording permission)")
             }
             let printed = try write(captured.pngData, to: outputPath, json: options.flags.contains("--json"))
-            if !options.flags.contains("--no-history") { record(captured.pngData, replacingEntryOf: nil, in: history) }
+            if !options.flags.contains("--no-history") { try record(captured.pngData, replacingEntryOf: nil, in: history, output: outputPath) }
             return printed
         case "ocr":
             let options = try Options(rest, valued: [], flags: ["--json", "--help"])
@@ -136,7 +136,8 @@ enum CLI {
             guard options.positional.count == 1, let specPath = options.values["--spec"], let outputPath = options.values["-o"] else {
                 throw CLIError.usage("annotate needs <image>, --spec and -o\n\n\(annotateHelp)")
             }
-            guard let image = NSImage(contentsOf: URL(fileURLWithPath: options.positional[0])), image.isValid else {
+            // Bytes read before writing output, so an in-place annotate still finds its History entry.
+            guard let source = FileManager.default.contents(atPath: options.positional[0]), let image = NSImage(data: source), image.isValid else {
                 throw CLIError.failure("cannot read image \(options.positional[0])")
             }
             let spec: Data
@@ -152,7 +153,7 @@ enum CLI {
             }
             let printed = try write(png, to: outputPath, json: options.flags.contains("--json"))
             if !options.flags.contains("--no-history") {
-                record(png, replacingEntryOf: FileManager.default.contents(atPath: options.positional[0]), in: history)
+                try record(png, replacingEntryOf: source, in: history, output: outputPath)
             }
             if options.flags.contains("--open") { try await openInEditor(URL(fileURLWithPath: outputPath).standardizedFileURL) }
             return printed
@@ -205,11 +206,15 @@ enum CLI {
         }
     }
 
-    /// Replaces the history entry whose PNG equals `source` (capture → annotate stays one entry), else adds one; tells the running app.
-    private static func record(_ png: Data, replacingEntryOf source: Data?, in history: CaptureHistory) {
-        let id = source.flatMap(history.id(matching:))
-        if let id { history.replace(id: id, with: png) } else { history.add(png) }
-        DistributedNotificationCenter.default().postNotificationName(.captureHistoryDidChangeExternally, object: nil, userInfo: id.map { ["id": $0] }, deliverImmediately: true)
+    /// Saves to History and tells the running app; the output file stays even if History fails.
+    private static func record(_ png: Data, replacingEntryOf source: Data?, in history: CaptureHistory, output: String) throws {
+        let saved: (id: String, replaced: Bool)
+        do {
+            saved = try history.save(png, replacingEntryMatching: source)
+        } catch {
+            throw CLIError.failure("saved \(output) but could not update History: \(error.localizedDescription)")
+        }
+        DistributedNotificationCenter.default().postNotificationName(.captureHistoryDidChangeExternally, object: nil, userInfo: saved.replaced ? ["id": saved.id] : nil, deliverImmediately: true)
     }
 
     private static func write(_ png: Data, to path: String, json: Bool) throws -> String {

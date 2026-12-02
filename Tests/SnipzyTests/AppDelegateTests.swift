@@ -17,6 +17,30 @@ struct AppDelegateTests {
     }
 
     @Test
+    func externalReplaceDetachesEditorsAndForgetsSessionState() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = CaptureHistory(directory: directory)
+        let session = HistorySession(history: history)
+        let image = NSImage(size: NSSize(width: 10, height: 10))
+        let id = try #require(history.add(Data([1])))
+        let other = try #require(history.add(Data([2])))
+        let canvas = EditorCanvas(image: image)
+        canvas.addText("old", at: CGPoint(x: 0.5, y: 0.5))
+        session.store(id, image: image, annotations: canvas.annotations)
+        let stale = EditorWindowController(image: image, session: session)
+        stale.historyID = id
+        let unrelated = EditorWindowController(image: image, session: session)
+        unrelated.historyID = other
+
+        AppDelegate.detach(id, from: [stale, unrelated], session: session)
+
+        #expect(stale.historyID == nil)
+        #expect(unrelated.historyID == other)
+        #expect(session.state(for: id)?.annotations.isEmpty != false)
+    }
+
+    @Test
     func newCaptureReplacesOnlyUnannotatedEditors() {
         let image = NSImage(size: NSSize(width: 10, height: 10))
         let canvas = EditorCanvas(image: image)

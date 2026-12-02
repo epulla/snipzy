@@ -166,14 +166,35 @@ struct CLITests {
         try Data("{\"annotations\": [{\"tool\": \"line\", \"from\": [0, 0], \"to\": [100, 50]}]}".utf8).write(to: spec)
         let id = try #require(history.add(try Data(contentsOf: shot)))
         let annotated = directory.appendingPathComponent("a.png")
-        let again = directory.appendingPathComponent("b.png")
 
         _ = try await CLI.execute(["annotate", shot.path, "--spec", spec.path, "-o", annotated.path], stdin: .nullDevice, history: history)
-        _ = try await CLI.execute(["annotate", annotated.path, "--spec", spec.path, "-o", again.path], stdin: .nullDevice, history: history)
+        _ = try await CLI.execute(["annotate", annotated.path, "--spec", spec.path, "-o", annotated.path], stdin: .nullDevice, history: history)
         _ = try await CLI.execute(["annotate", shot.path, "--spec", spec.path, "-o", directory.appendingPathComponent("c.png").path, "--no-history"], stdin: .nullDevice, history: history)
 
         #expect(history.entries().map(\.id) == [id])
-        #expect(try Data(contentsOf: history.entries()[0].url) == Data(contentsOf: again))
+        #expect(try Data(contentsOf: history.entries()[0].url) == Data(contentsOf: annotated))
+    }
+
+    @Test
+    func historyFailureExitsWithErrorButKeepsOutput() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let blocked = directory.appendingPathComponent("History")
+        try Data().write(to: blocked)
+        let shot = directory.appendingPathComponent("shot.png")
+        let spec = directory.appendingPathComponent("spec.json")
+        let output = directory.appendingPathComponent("out.png")
+        try #require(AnnotationRenderer(image: testImage()).pngData([])).write(to: shot)
+        try Data("{\"annotations\": []}".utf8).write(to: spec)
+
+        await #expect {
+            _ = try await CLI.execute(["annotate", shot.path, "--spec", spec.path, "-o", output.path], stdin: .nullDevice, history: CaptureHistory(directory: blocked))
+        } throws: { error in
+            guard case let CLIError.failure(message) = error else { return false }
+            return message.hasPrefix("saved \(output.path) but could not update History")
+        }
+        #expect(FileManager.default.fileExists(atPath: output.path))
     }
 
     @Test
