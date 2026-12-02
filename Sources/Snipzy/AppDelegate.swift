@@ -58,6 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return menu
     }
 
+    /// Files sent by `snipzy annotate --open`; history gets them only once edited, copied or saved, like any editor render.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let image = NSImage(contentsOf: url), image.isValid else { continue }
+            showEditor(EditorWindowController(image: image, pasteboard: pasteboard, session: session))
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyMonitors.forEach { $0.stop() }
     }

@@ -17,7 +17,7 @@ enum CLI {
     Commands:
       capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json]
       ocr <image> [--json]                                     Print recognized text (--json: lines with pixel boxes)
-      annotate <image> --spec <file|-> -o <out.png> [--json]   Draw annotations from a JSON spec
+      annotate <image> --spec <file|-> -o <out.png> [--json] [--open]   Draw annotations from a JSON spec
       help                                                     Show this help
 
     Run `snipzy <command> --help` for details. Coordinates are image pixels, origin top-left.
@@ -43,7 +43,7 @@ enum CLI {
     """
 
     static let annotateHelp = """
-    Usage: snipzy annotate <image> --spec <file|-> -o <out.png> [--json]
+    Usage: snipzy annotate <image> --spec <file|-> -o <out.png> [--json] [--open]
 
     Draws annotations from a JSON spec (`-` reads stdin) and writes a PNG.
     Coordinates are image pixels, origin top-left. Width and size are image points, like the editor.
@@ -61,6 +61,7 @@ enum CLI {
 
     Defaults match the editor: color system red, width 3, text size 22. "at" is the text's top-left.
     --json prints {"path": "<absolute output path>"} instead of the bare path.
+    --open also opens the result in the Snipzy editor.
     """
 
     static func run(_ arguments: [String], stdin: FileHandle = .standardInput) async -> Int32 {
@@ -118,7 +119,7 @@ enum CLI {
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             return String(decoding: try encoder.encode(lines), as: UTF8.self)
         case "annotate":
-            let options = try Options(rest, valued: ["--spec", "-o"], flags: ["--json", "--help"])
+            let options = try Options(rest, valued: ["--spec", "-o"], flags: ["--json", "--open", "--help"])
             if options.flags.contains("--help") { return annotateHelp }
             guard options.positional.count == 1, let specPath = options.values["--spec"], let outputPath = options.values["-o"] else {
                 throw CLIError.usage("annotate needs <image>, --spec and -o\n\n\(annotateHelp)")
@@ -137,7 +138,9 @@ enum CLI {
             guard let png = renderer.pngData(try AnnotationSpec.annotations(from: spec, renderer: renderer)) else {
                 throw CLIError.failure("could not render image")
             }
-            return try write(png, to: outputPath, json: options.flags.contains("--json"))
+            let printed = try write(png, to: outputPath, json: options.flags.contains("--json"))
+            if options.flags.contains("--open") { try await openInEditor(URL(fileURLWithPath: outputPath).standardizedFileURL) }
+            return printed
         case "help", "--help", "-h":
             return help
         default:
@@ -171,6 +174,19 @@ enum CLI {
             ($0[kCGWindowLayer as String] as? Int) == 0
                 && ($0[kCGWindowOwnerName as String] as? String)?.caseInsensitiveCompare(owner) == .orderedSame
         }?[kCGWindowNumber as String] as? Int
+    }
+
+    /// Hands the file to this app bundle (or the installed Snipzy) without waiting for the editor.
+    private static func openInEditor(_ url: URL) async throws {
+        let bundle = Bundle.main.bundleURL
+        guard let app = bundle.pathExtension == "app" ? bundle : NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.epulla.snipzy") else {
+            throw CLIError.failure("saved \(url.path) but Snipzy.app was not found to open it")
+        }
+        do {
+            _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        } catch {
+            throw CLIError.failure("saved \(url.path) but could not open it in Snipzy: \(error.localizedDescription)")
+        }
     }
 
     private static func write(_ png: Data, to path: String, json: Bool) throws -> String {
