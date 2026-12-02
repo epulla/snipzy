@@ -94,6 +94,33 @@ files are named `snipzy-<date>_<time>.png`.
 For OCR, press `O` or click the eye button, then select text. OCR runs on-device;
 edit or copy its result from the popover.
 
+## CLI
+
+The Homebrew cask also installs `snipzy`, so scripts and AI agents can capture,
+read text and annotate without the UI:
+
+```sh
+snipzy capture --window Safari -o shot.png   # or --display 1, --rect x,y,w,h, --interactive
+snipzy ocr shot.png --json                   # text lines with pixel boxes
+snipzy annotate shot.png --spec spec.json -o out.png [--open]
+```
+
+Annotation specs use image pixels with the origin at the top-left:
+
+```json
+{"annotations": [
+  {"tool": "arrow", "from": [40, 40], "to": [300, 180]},
+  {"tool": "rectangle", "rect": [300, 180, 220, 60]},
+  {"tool": "text", "at": [320, 250], "text": "Click here"}
+]}
+```
+
+Run `snipzy <command> --help` for every option and tool. Capture needs Screen
+Recording permission for the terminal or app running `snipzy`. Open Snipzy once
+after each install or upgrade (see above); until then macOS kills `snipzy`
+silently (exit 137). Agents can use
+[`skills/snipzy/SKILL.md`](skills/snipzy/SKILL.md).
+
 ## Build
 
 ```sh
