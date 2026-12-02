@@ -216,7 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.onRendered = { [weak controller] png in
             guard let controller else { return }
             if let id = controller.historyID {
-                history.replace(id: id, with: png)
+                let saved = history.replace(id: id, with: png, expecting: controller.historyRevision)
+                if saved != id { controller.historyID = saved }
+                controller.historyRevision = png
             } else {
                 controller.historyID = history.add(png)
             }

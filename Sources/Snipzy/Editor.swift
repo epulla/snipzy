@@ -727,7 +727,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
     var onOpenInEditor: ((NSImage, [Annotation], String?) -> Void)?
     /// Called with the rendered PNG on copy, save and auto-copy so history keeps the annotated version.
     var onRendered: ((Data) -> Void)?
-    var historyID: String? { didSet { refreshHistory() } }
+    var historyID: String? {
+        didSet {
+            historyRevision = historyID.flatMap { session?.history.contents(of: $0) }
+            refreshHistory()
+        }
+    }
+    /// Entry bytes this editor last loaded or saved; History keeps both versions if the file changed since (e.g. the CLI).
+    var historyRevision: Data?
     var hasAnnotations: Bool { !canvas.annotations.isEmpty || pendingText?.field.stringValue.isEmpty == false }
 
     init(image: NSImage, annotations: [Annotation] = [], pasteboard: any ImagePasting = SystemPasteboard(), recognizer: any TextRecognizing = VisionTextRecognizer(), session: HistorySession? = nil, defaults: UserDefaults = .standard, drawOn frame: CGRect? = nil, autoCopy: @escaping () -> Bool = { UserDefaults.standard.bool(forKey: SettingsWindowController.autoCopyKey) }, confirmDiscard: @escaping @MainActor (NSWindow, @escaping (Bool) -> Void) -> Void = { window, completion in

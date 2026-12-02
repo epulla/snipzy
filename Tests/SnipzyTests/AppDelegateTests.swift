@@ -41,6 +41,27 @@ struct AppDelegateTests {
     }
 
     @Test
+    func editorKeepsBothVersionsWhenEntryChangedOnDisk() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = CaptureHistory(directory: directory)
+        let editor = EditorWindowController(image: NSImage(size: NSSize(width: 10, height: 10)), session: HistorySession(history: history))
+        AppDelegate.trackHistory(editor, in: history)
+        let id = try #require(history.add(Data([1])))
+        editor.historyID = id
+
+        editor.onRendered?(Data([2]))
+        #expect(editor.historyID == id)
+        _ = try history.save(Data([3]), replacingEntryMatching: Data([2]))
+        editor.onRendered?(Data([4]))
+
+        let newID = try #require(editor.historyID)
+        #expect(newID != id)
+        #expect(history.contents(of: id) == Data([3]))
+        #expect(history.contents(of: newID) == Data([4]))
+    }
+
+    @Test
     func newCaptureReplacesOnlyUnannotatedEditors() {
         let image = NSImage(size: NSSize(width: 10, height: 10))
         let canvas = EditorCanvas(image: image)

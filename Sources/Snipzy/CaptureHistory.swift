@@ -85,27 +85,44 @@ final class CaptureHistory {
     }
 
     /// CLI save: replaces the entry whose PNG equals `source` (capture → annotate stays one entry), else adds one.
-    /// A lock file keeps concurrent CLI runs from both replacing the same old bytes.
     func save(_ png: Data, replacingEntryMatching source: Data?) throws -> (id: String, replaced: Bool) {
+        try locked {
+            if let source, let entry = entries().first(where: { (try? Data(contentsOf: $0.url)) == source }) {
+                try png.write(to: entry.url, options: .atomic)
+                notify(id: entry.id)
+                return (entry.id, true)
+            }
+            guard let id = add(png) else { throw CocoaError(.fileWriteUnknown) }
+            return (id, false)
+        }
+    }
+
+    func contents(of id: String) -> Data? {
+        try? Data(contentsOf: directory.appendingPathComponent("\(id).png"))
+    }
+
+    /// Overwrites `id` only while it still holds `expected` (nil skips the check); otherwise keeps both versions by adding `png` as a new entry.
+    /// Returns the entry `png` belongs to.
+    @discardableResult
+    func replace(id: String, with png: Data, expecting expected: Data?) -> String? {
+        (try? locked {
+            let url = directory.appendingPathComponent("\(id).png")
+            guard let current = try? Data(contentsOf: url) else { return id }
+            guard expected == nil || current == expected else { return add(png) }
+            try png.write(to: url, options: .atomic)
+            notify(id: id)
+            return id
+        }) ?? id
+    }
+
+    /// Serializes History writes across the app and CLI processes.
+    private func locked<T>(_ body: () throws -> T) throws -> T {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = open(directory.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o644)
         guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         flock(lock, LOCK_EX)
         defer { flock(lock, LOCK_UN); close(lock) }
-        if let source, let entry = entries().first(where: { (try? Data(contentsOf: $0.url)) == source }) {
-            try png.write(to: entry.url, options: .atomic)
-            notify(id: entry.id)
-            return (entry.id, true)
-        }
-        guard let id = add(png) else { throw CocoaError(.fileWriteUnknown) }
-        return (id, false)
-    }
-
-    func replace(id: String, with png: Data) {
-        let url = directory.appendingPathComponent("\(id).png")
-        guard entries().contains(where: { $0.id == id }) else { return }
-        try? png.write(to: url, options: .atomic)
-        notify(id: id)
+        return try body()
     }
 
     func remove(id: String) throws {

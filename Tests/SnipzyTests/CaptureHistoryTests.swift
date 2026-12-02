@@ -48,7 +48,7 @@ struct CaptureHistoryTests {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         let id = try #require(history.add(Data([1]), date: date))
         let before = try #require(history.entries().first)
-        history.replace(id: id, with: Data([9]))
+        history.replace(id: id, with: Data([9]), expecting: Data([1]))
         #expect(try Data(contentsOf: before.url) == Data([9]))
         #expect(history.entries().first == before)
     }
