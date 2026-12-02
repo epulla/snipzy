@@ -706,6 +706,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
     private var popover: NSPopover?
     private var tooltipTargets: [ObjectIdentifier: (view: NSView, title: String, shortcut: String?)] = [:]
     private var tooltipTask: Task<Void, Never>?
+    private(set) var shortcutBadges: [(key: String, view: NSView)] = []
+    private var badgeMonitor: Any?
+    private var badgeTask: Task<Void, Never>?
+    var badgeDelay = Duration.milliseconds(300)
+    var badgesVisible: Bool { shortcutBadges.first?.view.isHidden == false }
     private(set) var tooltip: NSView?
     private let session: HistorySession?
     private var olderButton: NSButton?
@@ -784,6 +789,32 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
             NotificationCenter.default.addObserver(self, selector: #selector(historyDidChange(_:)), name: .captureHistoryDidChange, object: history)
             setHistoryPanelVisible(defaults.bool(forKey: Self.historyPanelKey))
         }
+        badgeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleBadgeEvent(event) }
+            return event
+        }
+    }
+
+    /// Shows shortcut badges once ⌘ alone is held for `badgeDelay`; any key or other modifier hides them, so quick ⌘ combos never flash.
+    func handleBadgeEvent(_ event: NSEvent) {
+        hideBadges()
+        guard event.type == .flagsChanged, event.windowNumber == window?.windowNumber,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return }
+        let delay = badgeDelay
+        badgeTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.shortcutBadges.forEach { $0.view.isHidden = false }
+        }
+    }
+
+    private func hideBadges() {
+        badgeTask?.cancel()
+        shortcutBadges.forEach { $0.view.isHidden = true }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        hideBadges()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -799,6 +830,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
 
     func windowWillClose(_ notification: Notification) {
         ocrTask?.cancel()
+        hideBadges()
+        if let badgeMonitor { NSEvent.removeMonitor(badgeMonitor) }
+        badgeMonitor = nil
         let old = popover
         popover = nil
         old?.close()
@@ -874,6 +908,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
             }
             addTooltip(to: button, title: tool.title, shortcut: tool.shortcut.uppercased())
             toolbar.addArrangedSubview(button)
+            addShortcutBadge(tool.shortcut.uppercased(), to: button, in: toolbar)
             if [.move, .text, .ocr].contains(tool) {
                 let separator = NSBox()
                 separator.boxType = .separator
@@ -952,6 +987,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
             button.imagePosition = .imageOnly
             addTooltip(to: button, title: title, shortcut: shortcut)
             toolbar.addArrangedSubview(button)
+            addShortcutBadge(shortcut.replacingOccurrences(of: "⌘", with: ""), to: button, in: toolbar)
         }
         helpButton = HoverButton(title: "", target: self, action: #selector(toggleHelp))
         helpButton.bezelStyle = .helpButton
@@ -1158,6 +1194,19 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
         popover?.close()
         canvas.load(image: state.image, annotations: state.annotations)
         historyID = id
+    }
+
+    /// Hidden mini keycap on the button's bottom-trailing corner; outside the stack's arranged views so layout never shifts.
+    private func addShortcutBadge(_ key: String, to button: NSView, in toolbar: NSView) {
+        let badge = keycap(key, fontSize: 8)
+        (badge as? NSBox)?.fillColor = .windowBackgroundColor
+        badge.isHidden = true
+        toolbar.addSubview(badge)
+        NSLayoutConstraint.activate([
+            badge.centerXAnchor.constraint(equalTo: button.trailingAnchor, constant: -3),
+            badge.centerYAnchor.constraint(equalTo: button.bottomAnchor, constant: -2)
+        ])
+        shortcutBadges.append((key, badge))
     }
 
     // Custom tooltips: native ones wait ~1.5s and need an active app; activeAlways does not.
@@ -1627,9 +1676,9 @@ final class HelpViewController: NSViewController {
 }
 
 @MainActor
-private func keycap(_ key: String) -> NSView {
+private func keycap(_ key: String, fontSize: CGFloat = 11) -> NSView {
     let label = NSTextField(labelWithString: key)
-    label.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+    label.font = .monospacedSystemFont(ofSize: fontSize, weight: .medium)
     label.textColor = .secondaryLabelColor
     label.alignment = .center
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -1643,11 +1692,11 @@ private func keycap(_ key: String) -> NSView {
     box.translatesAutoresizingMaskIntoConstraints = false
     box.addSubview(label)
     NSLayoutConstraint.activate([
-        label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 5),
-        label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -5),
+        label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: fontSize - 6),
+        label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: 6 - fontSize),
         label.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-        box.heightAnchor.constraint(equalToConstant: 20),
-        box.widthAnchor.constraint(greaterThanOrEqualToConstant: 22)
+        box.heightAnchor.constraint(equalToConstant: fontSize + 9),
+        box.widthAnchor.constraint(greaterThanOrEqualToConstant: fontSize * 2)
     ])
     return box
 }

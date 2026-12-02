@@ -483,6 +483,41 @@ struct EditorTests {
         #expect((representation.colorAt(x: pixelX, y: pixelY)?.alphaComponent ?? 0) > 0.5)
     }
 
+    @Test(arguments: [false, true])
+    func shortcutBadgesMatchToolAndActionKeys(drawMode: Bool) {
+        let controller = EditorWindowController(image: testImage(), drawOn: drawMode ? CGRect(x: 0, y: 0, width: 900, height: 650) : nil)
+        defer { controller.close() }
+        let actions = (drawMode ? ["↩"] : []) + ["Z", "⇧Z", "C", "S", "W"]
+        #expect(controller.shortcutBadges.map(\.key) == AnnotationTool.allCases.map { $0.shortcut.uppercased() } + actions)
+    }
+
+    @Test
+    func holdingCommandShowsBadgesUntilAnotherKey() async throws {
+        let controller = EditorWindowController(image: testImage())
+        defer { controller.close() }
+        controller.badgeDelay = .milliseconds(10)
+        let window = try #require(controller.window)
+        func key(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, _ characters: String = "") throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: type == .keyDown ? 8 : 55))
+        }
+
+        controller.handleBadgeEvent(try key(.flagsChanged, .command))
+        controller.handleBadgeEvent(try key(.keyDown, .command, "c"))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!controller.badgesVisible)
+
+        controller.handleBadgeEvent(try key(.flagsChanged, .command))
+        for _ in 0..<200 where !controller.badgesVisible { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(controller.badgesVisible)
+
+        controller.handleBadgeEvent(try key(.flagsChanged, []))
+        #expect(!controller.badgesVisible)
+
+        controller.handleBadgeEvent(try key(.flagsChanged, [.command, .shift]))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!controller.badgesVisible)
+    }
+
     @Test
     func renderSkipsTextBeingEdited() throws {
         let controller = EditorWindowController(image: testImage())
