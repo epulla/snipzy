@@ -708,6 +708,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
     private var tooltipTask: Task<Void, Never>?
     private(set) var shortcutBadges: [(key: String, view: NSView)] = []
     private var badgeMonitor: Any?
+    private var badgesSuppressed = false
     private var badgeTask: Task<Void, Never>?
     var badgeDelay = Duration.milliseconds(300)
     var badgesVisible: Bool { shortcutBadges.first?.view.isHidden == false }
@@ -789,17 +790,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
             NotificationCenter.default.addObserver(self, selector: #selector(historyDidChange(_:)), name: .captureHistoryDidChange, object: history)
             setHistoryPanelVisible(defaults.bool(forKey: Self.historyPanelKey))
         }
-        badgeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
-            MainActor.assumeIsolated { self?.handleBadgeEvent(event) }
-            return event
-        }
     }
 
-    /// Shows shortcut badges once ⌘ alone is held for `badgeDelay`; any key or other modifier hides them, so quick ⌘ combos never flash.
+    /// Shows shortcut badges once ⌘ alone is held for `badgeDelay`. Any key or other modifier hides them until ⌘ is released, so ⌘ combos never flash.
     func handleBadgeEvent(_ event: NSEvent) {
         hideBadges()
-        guard event.type == .flagsChanged, event.windowNumber == window?.windowNumber,
-              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers.contains(.command) else {
+            badgesSuppressed = false
+            return
+        }
+        if event.type != .flagsChanged || modifiers != .command { badgesSuppressed = true }
+        guard !badgesSuppressed, event.windowNumber == window?.windowNumber else { return }
         let delay = badgeDelay
         badgeTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -813,8 +815,23 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
         shortcutBadges.forEach { $0.view.isHidden = true }
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard badgeMonitor == nil else { return }
+        badgeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleBadgeEvent(event) }
+            return event
+        }
+    }
+
     func windowDidResignKey(_ notification: Notification) {
+        removeBadgeMonitor()
+    }
+
+    private func removeBadgeMonitor() {
         hideBadges()
+        badgesSuppressed = false
+        if let badgeMonitor { NSEvent.removeMonitor(badgeMonitor) }
+        badgeMonitor = nil
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -830,9 +847,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
 
     func windowWillClose(_ notification: Notification) {
         ocrTask?.cancel()
-        hideBadges()
-        if let badgeMonitor { NSEvent.removeMonitor(badgeMonitor) }
-        badgeMonitor = nil
+        removeBadgeMonitor()
         let old = popover
         popover = nil
         old?.close()
@@ -994,6 +1009,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
         helpButton.setAccessibilityLabel("Help")
         addTooltip(to: helpButton, title: "Help", shortcut: "?")
         toolbar.addArrangedSubview(helpButton)
+        addShortcutBadge("?", to: helpButton, in: toolbar)
         canvas.translatesAutoresizingMaskIntoConstraints = false
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         if isDrawMode {
@@ -1198,13 +1214,20 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSPopo
 
     /// Hidden mini keycap on the button's bottom-trailing corner; outside the stack's arranged views so layout never shifts.
     private func addShortcutBadge(_ key: String, to button: NSView, in toolbar: NSView) {
-        let badge = keycap(key, fontSize: 8)
-        (badge as? NSBox)?.fillColor = .windowBackgroundColor
+        let keycap = keycap(key, fontSize: 8)
+        (keycap as? NSBox)?.fillColor = .windowBackgroundColor
+        let badge = ClickThroughView()
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(keycap)
         badge.isHidden = true
         toolbar.addSubview(badge)
         NSLayoutConstraint.activate([
             badge.centerXAnchor.constraint(equalTo: button.trailingAnchor, constant: -3),
-            badge.centerYAnchor.constraint(equalTo: button.bottomAnchor, constant: -2)
+            badge.centerYAnchor.constraint(equalTo: button.bottomAnchor, constant: -2),
+            keycap.leadingAnchor.constraint(equalTo: badge.leadingAnchor),
+            keycap.trailingAnchor.constraint(equalTo: badge.trailingAnchor),
+            keycap.topAnchor.constraint(equalTo: badge.topAnchor),
+            keycap.bottomAnchor.constraint(equalTo: badge.bottomAnchor)
         ])
         shortcutBadges.append((key, badge))
     }
@@ -1699,6 +1722,11 @@ private func keycap(_ key: String, fontSize: CGFloat = 11) -> NSView {
         box.widthAnchor.constraint(greaterThanOrEqualToConstant: fontSize * 2)
     ])
     return box
+}
+
+/// Display-only overlay; clicks reach the views underneath.
+final class ClickThroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 enum EditorCommand {

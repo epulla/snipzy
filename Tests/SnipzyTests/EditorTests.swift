@@ -484,11 +484,18 @@ struct EditorTests {
     }
 
     @Test(arguments: [false, true])
-    func shortcutBadgesMatchToolAndActionKeys(drawMode: Bool) {
+    func shortcutBadgesMatchToolAndActionKeys(drawMode: Bool) throws {
         let controller = EditorWindowController(image: testImage(), drawOn: drawMode ? CGRect(x: 0, y: 0, width: 900, height: 650) : nil)
         defer { controller.close() }
-        let actions = (drawMode ? ["↩"] : []) + ["Z", "⇧Z", "C", "S", "W"]
+        let actions = (drawMode ? ["↩"] : []) + ["Z", "⇧Z", "C", "S", "W", "?"]
         #expect(controller.shortcutBadges.map(\.key) == AnnotationTool.allCases.map { $0.shortcut.uppercased() } + actions)
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        for badge in controller.shortcutBadges.map(\.view) {
+            badge.isHidden = false
+            let content = try #require(controller.window?.contentView)
+            let hit = content.hitTest(badge.convert(NSPoint(x: badge.bounds.midX, y: badge.bounds.midY), to: content.superview))
+            #expect(hit is NSButton)
+        }
     }
 
     @Test
@@ -506,6 +513,7 @@ struct EditorTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(!controller.badgesVisible)
 
+        controller.handleBadgeEvent(try key(.flagsChanged, []))
         controller.handleBadgeEvent(try key(.flagsChanged, .command))
         for _ in 0..<200 where !controller.badgesVisible { try await Task.sleep(for: .milliseconds(10)) }
         #expect(controller.badgesVisible)
@@ -514,6 +522,8 @@ struct EditorTests {
         #expect(!controller.badgesVisible)
 
         controller.handleBadgeEvent(try key(.flagsChanged, [.command, .shift]))
+        controller.handleBadgeEvent(try key(.keyDown, [.command, .shift], "z"))
+        controller.handleBadgeEvent(try key(.flagsChanged, .command))
         try await Task.sleep(for: .milliseconds(100))
         #expect(!controller.badgesVisible)
     }
