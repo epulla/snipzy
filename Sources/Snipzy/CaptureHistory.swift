@@ -120,8 +120,9 @@ final class CaptureHistory {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = open(directory.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o644)
         guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
-        flock(lock, LOCK_EX)
-        defer { flock(lock, LOCK_UN); close(lock) }
+        defer { close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { throw CocoaError(.fileLocking) }
+        defer { flock(lock, LOCK_UN) }
         return try body()
     }
 
