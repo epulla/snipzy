@@ -15,10 +15,31 @@ enum CLI {
     Usage: snipzy <command> [options]
 
     Commands:
+      capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json]
+      ocr <image> [--json]                                     Print recognized text (--json: lines with pixel boxes)
       annotate <image> --spec <file|-> -o <out.png> [--json]   Draw annotations from a JSON spec
       help                                                     Show this help
 
     Run `snipzy <command> --help` for details. Coordinates are image pixels, origin top-left.
+    """
+
+    static let captureHelp = """
+    Usage: snipzy capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json]
+
+      --display N        Whole display N (1 = main)
+      --rect x,y,w,h     Screen area in points, origin top-left of the main display
+      --window <app>     Frontmost on-screen window of the app, matched by name (e.g. "Safari")
+      --interactive      Let the user drag a region; exit 1 if cancelled
+
+    Needs Screen Recording permission for the app running snipzy (your terminal or agent host).
+    --json prints {"path": "<absolute output path>"} instead of the bare path.
+    """
+
+    static let ocrHelp = """
+    Usage: snipzy ocr <image> [--json]
+
+    Prints recognized text, top to bottom. --json prints
+    [{"text", "x", "y", "w", "h", "confidence"}] with boxes in image pixels, origin top-left.
     """
 
     static let annotateHelp = """
@@ -63,6 +84,39 @@ enum CLI {
         guard let command = arguments.first else { return help }
         let rest = arguments.dropFirst()
         switch command {
+        case "capture":
+            let options = try Options(rest, valued: ["--display", "--rect", "--window", "-o"], flags: ["--interactive", "--json", "--help"])
+            if options.flags.contains("--help") { return captureHelp }
+            guard options.positional.isEmpty, let outputPath = options.values["-o"] else {
+                throw CLIError.usage("capture needs one mode and -o\n\n\(captureHelp)")
+            }
+            let arguments = try captureArguments(options) {
+                CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            }
+            let captured: CapturedImage
+            do {
+                captured = try CaptureService().capture(arguments: arguments)
+            } catch CaptureError.cancelled {
+                throw CLIError.failure("capture cancelled or produced no image (check Screen Recording permission)")
+            }
+            return try write(captured.pngData, to: outputPath, json: options.flags.contains("--json"))
+        case "ocr":
+            let options = try Options(rest, valued: [], flags: ["--json", "--help"])
+            if options.flags.contains("--help") { return ocrHelp }
+            guard options.positional.count == 1 else { throw CLIError.usage("ocr needs one <image>\n\n\(ocrHelp)") }
+            guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: options.positional[0]) as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw CLIError.failure("cannot read image \(options.positional[0])")
+            }
+            let recognizer = VisionTextRecognizer()
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            guard options.flags.contains("--json") else { return try await recognizer.recognizeText(in: image, region: unit) }
+            let lines = try await recognizer.lines(in: image, region: unit).map {
+                OCRLine(box: $0.box, text: $0.text, confidence: $0.confidence, width: image.width, height: image.height)
+            }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return String(decoding: try encoder.encode(lines), as: UTF8.self)
         case "annotate":
             let options = try Options(rest, valued: ["--spec", "-o"], flags: ["--json", "--help"])
             if options.flags.contains("--help") { return annotateHelp }
@@ -89,6 +143,34 @@ enum CLI {
         default:
             throw CLIError.usage("unknown command \"\(command)\"\n\n\(help)")
         }
+    }
+
+    static func captureArguments(_ options: Options, windows: () -> [[String: Any]]) throws -> [String] {
+        let modes = ["--display", "--rect", "--window"].filter { options.values[$0] != nil } + (options.flags.contains("--interactive") ? ["--interactive"] : [])
+        guard modes.count == 1 else { throw CLIError.usage("capture needs exactly one of --display, --rect, --window, --interactive") }
+        switch modes[0] {
+        case "--display":
+            guard let display = Int(options.values["--display"]!), display >= 1 else { throw CLIError.usage("--display must be a number >= 1") }
+            return ["-x", "-D", String(display)]
+        case "--rect":
+            let parts = options.values["--rect"]!.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard parts.count == 4, parts[2] > 0, parts[3] > 0 else { throw CLIError.usage("--rect must be x,y,w,h with w, h > 0") }
+            return ["-x", "-R", parts.map { String(format: "%g", $0) }.joined(separator: ",")]
+        case "--window":
+            let name = options.values["--window"]!
+            guard let id = windowID(owner: name, in: windows()) else { throw CLIError.failure("no on-screen window for app \"\(name)\"") }
+            return ["-x", "-l", String(id)]
+        default:
+            return ["-i", "-s", "-x"]
+        }
+    }
+
+    /// Window list is front to back, so the first normal-layer match is the app's frontmost window.
+    static func windowID(owner: String, in windows: [[String: Any]]) -> Int? {
+        windows.first {
+            ($0[kCGWindowLayer as String] as? Int) == 0
+                && ($0[kCGWindowOwnerName as String] as? String)?.caseInsensitiveCompare(owner) == .orderedSame
+        }?[kCGWindowNumber as String] as? Int
     }
 
     private static func write(_ png: Data, to path: String, json: Bool) throws -> String {
@@ -123,5 +205,24 @@ struct Options {
                 positional.append(argument)
             }
         }
+    }
+}
+
+struct OCRLine: Encodable {
+    let text: String
+    let x: Int
+    let y: Int
+    let w: Int
+    let h: Int
+    let confidence: Float
+
+    /// Converts Vision's normalized, bottom-left box to image pixels, origin top-left.
+    init(box: CGRect, text: String, confidence: Float, width: Int, height: Int) {
+        self.text = text
+        self.confidence = confidence
+        x = Int((box.minX * CGFloat(width)).rounded())
+        y = Int(((1 - box.maxY) * CGFloat(height)).rounded())
+        w = Int((box.width * CGFloat(width)).rounded())
+        h = Int((box.height * CGFloat(height)).rounded())
     }
 }

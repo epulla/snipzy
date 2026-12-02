@@ -7,6 +7,11 @@ protocol TextRecognizing: Sendable {
 
 struct VisionTextRecognizer: TextRecognizing {
     func recognizeText(in image: CGImage, region: CGRect) async throws -> String {
+        Self.orderedText(try await lines(in: image, region: region).map { (box: $0.box, text: $0.text) })
+    }
+
+    /// Lines with Vision's normalized, bottom-left boxes relative to `region`.
+    func lines(in image: CGImage, region: CGRect) async throws -> [(box: CGRect, text: String, confidence: Float)] {
         try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
@@ -17,10 +22,10 @@ struct VisionTextRecognizer: TextRecognizing {
             let roi = region.intersection(unitRect)
             request.regionOfInterest = roi.isNull || roi.isEmpty ? unitRect : roi
             try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-            let lines = (request.results ?? []).map {
-                (box: $0.boundingBox, text: $0.topCandidates(1).first?.string ?? "")
+            return (request.results ?? []).map {
+                let candidate = $0.topCandidates(1).first
+                return (box: $0.boundingBox, text: candidate?.string ?? "", confidence: candidate?.confidence ?? 0)
             }
-            return Self.orderedText(lines)
         }.value
     }
 

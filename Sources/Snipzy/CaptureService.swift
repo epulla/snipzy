@@ -73,13 +73,14 @@ struct CaptureService: @unchecked Sendable {
         self.temporaryDirectory = temporaryDirectory
     }
 
-    func capture() throws -> CapturedImage {
+    /// `arguments` are screencapture options; the output path is appended.
+    func capture(arguments: [String] = ["-i", "-s", "-x", "-d"]) throws -> CapturedImage {
         let url = temporaryDirectory.appendingPathComponent("snipzy-\(UUID().uuidString).png")
         defer { try? fileManager.removeItem(at: url) }
 
         let result = try runner.run(
             executable: "/usr/sbin/screencapture",
-            arguments: ["-i", "-s", "-x", "-d", url.path]
+            arguments: arguments + [url.path]
         )
         guard result.status == 0 else {
             // Escape has no documented exit status. No output plus no stderr is

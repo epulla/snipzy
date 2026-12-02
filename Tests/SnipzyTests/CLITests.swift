@@ -85,6 +85,55 @@ struct CLITests {
         }
     }
 
+    @Test(arguments: [
+        (["--display", "2"], ["-x", "-D", "2"]),
+        (["--rect", "10,20.5,300,200"], ["-x", "-R", "10,20.5,300,200"]),
+        (["--window", "safari"], ["-x", "-l", "42"]),
+        (["--interactive"], ["-i", "-s", "-x"])
+    ])
+    func captureModesMapToScreencaptureArguments(mode: [String], expected: [String]) throws {
+        let windows: [[String: Any]] = [
+            [kCGWindowLayer as String: 25, kCGWindowOwnerName as String: "Safari", kCGWindowNumber as String: 7],
+            [kCGWindowLayer as String: 0, kCGWindowOwnerName as String: "Finder", kCGWindowNumber as String: 9],
+            [kCGWindowLayer as String: 0, kCGWindowOwnerName as String: "Safari", kCGWindowNumber as String: 42],
+            [kCGWindowLayer as String: 0, kCGWindowOwnerName as String: "Safari", kCGWindowNumber as String: 43]
+        ]
+        let options = try Options(ArraySlice(mode), valued: ["--display", "--rect", "--window"], flags: ["--interactive"])
+        let arguments = try CLI.captureArguments(options) { windows }
+        #expect(arguments == expected)
+    }
+
+    @Test(arguments: [
+        [String](),
+        ["--display", "1", "--interactive"],
+        ["--display", "0"],
+        ["--rect", "1,2,3"],
+        ["--rect", "0,0,0,10"]
+    ])
+    func invalidCaptureModesThrowUsage(mode: [String]) throws {
+        let options = try Options(ArraySlice(mode), valued: ["--display", "--rect", "--window"], flags: ["--interactive"])
+        #expect {
+            _ = try CLI.captureArguments(options) { [] }
+        } throws: { error in
+            guard case CLIError.usage = error else { return false }
+            return true
+        }
+    }
+
+    @Test
+    func missingWindowFails() throws {
+        let options = try Options(["--window", "Nope"], valued: ["--window"], flags: [])
+        #expect(throws: CLIError.failure("no on-screen window for app \"Nope\"")) {
+            try CLI.captureArguments(options) { [] }
+        }
+    }
+
+    @Test
+    func ocrLineConvertsVisionBoxToTopLeftPixels() {
+        let line = OCRLine(box: CGRect(x: 0.1, y: 0.6, width: 0.5, height: 0.2), text: "hi", confidence: 1, width: 200, height: 100)
+        #expect([line.x, line.y, line.w, line.h] == [Int]([20, 20, 100, 20]))
+    }
+
     private func testImage() -> NSImage {
         // Explicit 1x bitmap so pixel coordinates don't depend on the test machine's screen scale.
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: 100, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
