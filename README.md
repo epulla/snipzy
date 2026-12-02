@@ -115,6 +115,9 @@ Annotation specs use image pixels with the origin at the top-left:
 ]}
 ```
 
+`capture` and `annotate` also save to History; annotating a capture updates its
+entry instead of adding one. Pass `--no-history` to skip.
+
 Run `snipzy <command> --help` for every option and tool. Capture needs Screen
 Recording permission for the terminal or app running `snipzy`. Open Snipzy once
 after each install or upgrade (see above); until then macOS kills `snipzy`

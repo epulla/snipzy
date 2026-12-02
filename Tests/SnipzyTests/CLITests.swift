@@ -62,7 +62,7 @@ struct CLITests {
         stdin.fileHandleForWriting.write(Data("{\"annotations\": [{\"tool\": \"arrow\", \"from\": [50, 50], \"to\": [150, 100]}]}".utf8))
         try stdin.fileHandleForWriting.close()
 
-        let printed = try await CLI.execute(["annotate", input.path, "--spec", "-", "-o", output.path, "--json"], stdin: stdin.fileHandleForReading)
+        let printed = try await CLI.execute(["annotate", input.path, "--spec", "-", "-o", output.path, "--json", "--no-history"], stdin: stdin.fileHandleForReading)
 
         let image = try #require(NSImage(contentsOf: input))
         let canvas = EditorCanvas(image: image, annotations: [
@@ -145,11 +145,35 @@ struct CLITests {
         let output = directory.appendingPathComponent("shot.png")
         let runner = RecordingRunner()
 
-        let printed = try await CLI.execute(["capture", "--display", "2", "-o", output.path], stdin: .nullDevice, captureService: CaptureService(runner: runner, temporaryDirectory: directory))
+        let history = CaptureHistory(directory: directory.appendingPathComponent("History"))
+
+        let printed = try await CLI.execute(["capture", "--display", "2", "-o", output.path], stdin: .nullDevice, captureService: CaptureService(runner: runner, temporaryDirectory: directory), history: history)
 
         #expect(runner.arguments.dropLast() == ["-x", "-D", "2"])
         #expect(printed == output.path)
-        #expect(FileManager.default.fileExists(atPath: output.path))
+        #expect(try history.entries().map { try Data(contentsOf: $0.url) } == [Data(contentsOf: output)])
+    }
+
+    @Test
+    func annotateReplacesItsSourceHistoryEntryUnlessNoHistory() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = CaptureHistory(directory: directory.appendingPathComponent("History"))
+        let shot = directory.appendingPathComponent("shot.png")
+        let spec = directory.appendingPathComponent("spec.json")
+        try #require(AnnotationRenderer(image: testImage()).pngData([])).write(to: shot)
+        try Data("{\"annotations\": [{\"tool\": \"line\", \"from\": [0, 0], \"to\": [100, 50]}]}".utf8).write(to: spec)
+        let id = try #require(history.add(try Data(contentsOf: shot)))
+        let annotated = directory.appendingPathComponent("a.png")
+        let again = directory.appendingPathComponent("b.png")
+
+        _ = try await CLI.execute(["annotate", shot.path, "--spec", spec.path, "-o", annotated.path], stdin: .nullDevice, history: history)
+        _ = try await CLI.execute(["annotate", annotated.path, "--spec", spec.path, "-o", again.path], stdin: .nullDevice, history: history)
+        _ = try await CLI.execute(["annotate", shot.path, "--spec", spec.path, "-o", directory.appendingPathComponent("c.png").path, "--no-history"], stdin: .nullDevice, history: history)
+
+        #expect(history.entries().map(\.id) == [id])
+        #expect(try Data(contentsOf: history.entries()[0].url) == Data(contentsOf: again))
     }
 
     @Test

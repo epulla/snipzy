@@ -61,6 +61,10 @@ Spec:
 - Annotations draw in order; later ones cover earlier ones.
 - A bad item exits `2` naming it, e.g. `annotations[3]: unknown tool "star"`.
 
+## History
+
+`capture` and `annotate` save their output to Snipzy's History (menu bar **Recent** and the editor's history panel). `annotate` replaces the entry its input came from, so capture → annotate → annotate stays one entry; other inputs add a new entry. Add `--no-history` to skip it, e.g. for scratch or sensitive images. `ocr` never touches History.
+
 ## Recipe: point at something on screen
 
 ```sh

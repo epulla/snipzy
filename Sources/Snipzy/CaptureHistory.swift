@@ -4,6 +4,8 @@ import ImageIO
 extension Notification.Name {
     /// Posted by `CaptureHistory`; `userInfo["id"]` is set when only that entry's image changed.
     static let captureHistoryDidChange = Notification.Name("SnipzyCaptureHistoryDidChange")
+    /// Distributed: the CLI changed history on disk; same `userInfo` as above.
+    static let captureHistoryDidChangeExternally = Notification.Name("com.epulla.snipzy.historyDidChange")
 }
 
 struct HistoryEntry: Equatable {
@@ -82,6 +84,10 @@ final class CaptureHistory {
         } catch { return nil }
     }
 
+    func id(matching png: Data) -> String? {
+        entries().first { (try? Data(contentsOf: $0.url)) == png }?.id
+    }
+
     func replace(id: String, with png: Data) {
         let url = directory.appendingPathComponent("\(id).png")
         guard entries().contains(where: { $0.id == id }) else { return }
@@ -106,7 +112,7 @@ final class CaptureHistory {
         notify()
     }
 
-    private func notify(id: String? = nil) {
+    func notify(id: String? = nil) {
         NotificationCenter.default.post(name: .captureHistoryDidChange, object: self, userInfo: id.map { ["id": $0] })
     }
 

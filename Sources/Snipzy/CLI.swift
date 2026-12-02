@@ -21,16 +21,16 @@ enum CLI {
     Usage: snipzy <command> [options]
 
     Commands:
-      capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json]
+      capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json] [--no-history]
       ocr <image> [--json]                                     Print recognized text (--json: lines with pixel boxes)
-      annotate <image> --spec <file|-> -o <out.png> [--json] [--open]   Draw annotations from a JSON spec
+      annotate <image> --spec <file|-> -o <out.png> [--json] [--open] [--no-history]   Draw annotations from a JSON spec
       help                                                     Show this help
 
     Run `snipzy <command> --help` for details. Coordinates are image pixels, origin top-left.
     """
 
     static let captureHelp = """
-    Usage: snipzy capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json]
+    Usage: snipzy capture (--display N | --rect x,y,w,h | --window <app> | --interactive) -o <out.png> [--json] [--no-history]
 
       --display N        Whole display N (1 = main)
       --rect x,y,w,h     Screen area in points, origin top-left of the main display
@@ -39,6 +39,7 @@ enum CLI {
 
     Needs Screen Recording permission for the app running snipzy (your terminal or agent host).
     --json prints {"path": "<absolute output path>"} instead of the bare path.
+    The capture is added to Snipzy's History unless --no-history.
     """
 
     static let ocrHelp = """
@@ -49,7 +50,7 @@ enum CLI {
     """
 
     static let annotateHelp = """
-    Usage: snipzy annotate <image> --spec <file|-> -o <out.png> [--json] [--open]
+    Usage: snipzy annotate <image> --spec <file|-> -o <out.png> [--json] [--open] [--no-history]
 
     Draws annotations from a JSON spec (`-` reads stdin) and writes a PNG.
     Coordinates are image pixels, origin top-left. Width and size are image points, like the editor.
@@ -69,6 +70,8 @@ enum CLI {
     Coordinates must lie inside the image; width and size at most the image's longer side.
     --json prints {"path": "<absolute output path>"} instead of the bare path.
     --open also opens the result in the Snipzy editor.
+    The result goes to Snipzy's History, replacing the entry <image> came from (so capture → annotate
+    stays one entry) or adding a new one; --no-history skips this.
     """
 
     static func run(_ arguments: [String], stdin: FileHandle = .standardInput) async -> Int32 {
@@ -88,12 +91,12 @@ enum CLI {
         }
     }
 
-    static func execute(_ arguments: [String], stdin: FileHandle, captureService: CaptureService = CaptureService()) async throws -> String {
+    static func execute(_ arguments: [String], stdin: FileHandle, captureService: CaptureService = CaptureService(), history: CaptureHistory = CaptureHistory()) async throws -> String {
         guard let command = arguments.first else { return help }
         let rest = arguments.dropFirst()
         switch command {
         case "capture":
-            let options = try Options(rest, valued: ["--display", "--rect", "--window", "-o"], flags: ["--interactive", "--json", "--help"])
+            let options = try Options(rest, valued: ["--display", "--rect", "--window", "-o"], flags: ["--interactive", "--json", "--no-history", "--help"])
             if options.flags.contains("--help") { return captureHelp }
             guard options.positional.isEmpty, let outputPath = options.values["-o"] else {
                 throw CLIError.usage("capture needs one mode and -o\n\n\(captureHelp)")
@@ -107,7 +110,9 @@ enum CLI {
             } catch CaptureError.cancelled {
                 throw CLIError.failure("capture cancelled or produced no image (check Screen Recording permission)")
             }
-            return try write(captured.pngData, to: outputPath, json: options.flags.contains("--json"))
+            let printed = try write(captured.pngData, to: outputPath, json: options.flags.contains("--json"))
+            if !options.flags.contains("--no-history") { record(captured.pngData, replacingEntryOf: nil, in: history) }
+            return printed
         case "ocr":
             let options = try Options(rest, valued: [], flags: ["--json", "--help"])
             if options.flags.contains("--help") { return ocrHelp }
@@ -126,7 +131,7 @@ enum CLI {
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             return String(decoding: try encoder.encode(lines), as: UTF8.self)
         case "annotate":
-            let options = try Options(rest, valued: ["--spec", "-o"], flags: ["--json", "--open", "--help"])
+            let options = try Options(rest, valued: ["--spec", "-o"], flags: ["--json", "--open", "--no-history", "--help"])
             if options.flags.contains("--help") { return annotateHelp }
             guard options.positional.count == 1, let specPath = options.values["--spec"], let outputPath = options.values["-o"] else {
                 throw CLIError.usage("annotate needs <image>, --spec and -o\n\n\(annotateHelp)")
@@ -146,6 +151,9 @@ enum CLI {
                 throw CLIError.failure("could not render image")
             }
             let printed = try write(png, to: outputPath, json: options.flags.contains("--json"))
+            if !options.flags.contains("--no-history") {
+                record(png, replacingEntryOf: FileManager.default.contents(atPath: options.positional[0]), in: history)
+            }
             if options.flags.contains("--open") { try await openInEditor(URL(fileURLWithPath: outputPath).standardizedFileURL) }
             return printed
         case "help", "--help", "-h":
@@ -195,6 +203,13 @@ enum CLI {
         } catch {
             throw CLIError.failure("saved \(url.path) but could not open it in Snipzy: \(error.localizedDescription)")
         }
+    }
+
+    /// Replaces the history entry whose PNG equals `source` (capture → annotate stays one entry), else adds one; tells the running app.
+    private static func record(_ png: Data, replacingEntryOf source: Data?, in history: CaptureHistory) {
+        let id = source.flatMap(history.id(matching:))
+        if let id { history.replace(id: id, with: png) } else { history.add(png) }
+        DistributedNotificationCenter.default().postNotificationName(.captureHistoryDidChangeExternally, object: nil, userInfo: id.map { ["id": $0] }, deliverImmediately: true)
     }
 
     private static func write(_ png: Data, to path: String, json: Bool) throws -> String {

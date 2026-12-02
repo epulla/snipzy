@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.makeMainMenu()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(historyChangedExternally(_:)), name: .captureHistoryDidChangeExternally, object: nil)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "scissors", accessibilityDescription: "Snipzy")
         statusItem.button?.toolTip = "Snipzy: Cmd-Shift-4 to capture, Cmd-Shift-6 to draw on screen"
@@ -64,6 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let image = NSImage(contentsOf: url), image.isValid else { continue }
             showEditor(EditorWindowController(image: image, pasteboard: pasteboard, session: session))
         }
+    }
+
+    /// The CLI wrote history on disk; Recent rebuilds on open, so only open history panels need telling.
+    @objc private func historyChangedExternally(_ notification: Notification) {
+        history.notify(id: notification.userInfo?["id"] as? String)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
