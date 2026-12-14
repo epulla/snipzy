@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "scissors", accessibilityDescription: "Snipzy")
         statusItem.button?.toolTip = "Snipzy: Cmd-Shift-4 to capture, Cmd-Shift-6 to draw on screen"
         statusItem.menu = makeMenu()
-        showShortcutHintIfNeeded()
+        offerToDisableSystemShortcut()
         SettingsWindowController.applyLaunchAtLoginDefault()
 
         hotKeyMonitors = [
@@ -274,16 +274,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.runModal()
     }
 
-    private func showShortcutHintIfNeeded() {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: "didShowShortcutHint") else { return }
-        defaults.set(true, forKey: "didShowShortcutHint")
+    private func offerToDisableSystemShortcut() {
+        guard SystemScreenshotShortcut.isEnabled() else { return }
         let alert = NSAlert()
-        alert.messageText = "Enable Snipzy shortcut"
-        alert.informativeText = "Disable macOS's built-in screenshot shortcut in System Settings > Keyboard > Keyboard Shortcuts > Screenshots, then use Cmd-Shift-4 for Snipzy."
-        alert.addButton(withTitle: "Open Keyboard Settings")
-        alert.addButton(withTitle: "Later")
-        if alert.runModal() == .alertFirstButtonReturn,
+        alert.messageText = "macOS screenshot shortcut is on"
+        alert.informativeText = "macOS's own Cmd-Shift-4 screenshot shortcut competes with Snipzy, so either one may open. Turn it off so Cmd-Shift-4 always opens Snipzy?"
+        alert.addButton(withTitle: "Turn Off")
+        alert.addButton(withTitle: "Not Now")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        SystemScreenshotShortcut.disable()
+        if SystemScreenshotShortcut.isEnabled(),
            let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
